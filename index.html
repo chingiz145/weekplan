@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<!-- WeekPlan v4.7 | 2026-10-06 -->
+<!-- WeekPlan v4.8 | 2026-11-05 -->
 <title>WeekPlan</title>
 
 <!-- PWA -->
@@ -462,7 +462,40 @@
   ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
 
   @media (max-width: 1000px) { .sidebar { width: 156px; min-width: 156px; } .board { grid-template-columns: repeat(3, 1fr) 1fr; } }
-  @media (max-width: 680px)  { .sidebar { display: none; } .board { grid-template-columns: repeat(2, 1fr); } .weekend-col { grid-column: span 2; } .week-label { min-width: 140px; } }
+  @media (max-width: 680px)  {
+    .sidebar { display: none; }
+    .board { grid-template-columns: repeat(2, 1fr); }
+    .weekend-col { grid-column: span 2; }
+    .week-label { min-width: 140px; }
+    /* Мобильный одиночный день */
+    .header-center.week-nav { display: none; }
+    .board.mobile-single { display: block; grid-template-columns: none; background: var(--surface); }
+    .board.mobile-single .day-col { min-height: calc(100vh - 150px); }
+    .board.mobile-single .day-date { font-size: 26px; }
+    .board.mobile-single .task-title { font-size: 14px; }
+    .board.mobile-single .task-card { padding: 11px 30px 11px 12px; }
+    .board.mobile-single .tasks-list { padding: 9px 8px; gap: 7px; }
+  }
+
+  /* Панель переключения дня (только телефон) */
+  .mobile-daybar {
+    display: none; align-items: center; gap: 8px;
+    padding: 9px 16px; border-bottom: 1px solid var(--border);
+    background: var(--bg); position: sticky; top: 0; z-index: 6;
+  }
+  .md-arrow {
+    width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;
+    background: var(--surface2); border: 1px solid var(--border2); color: var(--text);
+    font-size: 20px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .md-arrow:active { background: var(--surface); }
+  .md-label { flex: 1; text-align: center; font-size: 14px; font-weight: 600; color: var(--text); }
+  .md-today-tag { font-size: 10px; font-weight: 600; color: var(--accent); background: var(--accent-dim); padding: 1px 7px; border-radius: 8px; margin-left: 6px; vertical-align: middle; }
+  .md-today {
+    flex-shrink: 0; padding: 7px 12px; border-radius: 9px;
+    background: var(--accent-dim); border: 1px solid var(--accent); color: var(--accent);
+    font-family: 'Inter', sans-serif; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
 </style>
 </head>
 <body>
@@ -545,6 +578,12 @@
       <div class="filter-sep"></div>
       <div id="projFilterChips" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
       <button class="proj-add-chip" onclick="openProjectModal()" title="Новый проект">+ проект</button>
+    </div>
+    <div class="mobile-daybar" id="mobileDaybar" style="display:none">
+      <button class="md-arrow" id="mdPrev" onclick="mobileShiftDay(-1)">‹</button>
+      <div class="md-label" id="mdLabel"></div>
+      <button class="md-arrow" id="mdNext" onclick="mobileShiftDay(1)">›</button>
+      <button class="md-today" id="mdToday" onclick="mobileGoToday()">Сегодня</button>
     </div>
     <div class="board" id="board"></div>
   </div>
@@ -783,7 +822,7 @@
 <script>
 // ─── Константы ────────────────────────────────────────────────────────────────
 
-const APP_VERSION     = 'v4.7';
+const APP_VERSION     = 'v4.8';
 const STORAGE_KEY     = 'weekplan_data';
 const EXPORT_FILENAME = 'weekplan-tasks.json';
 
@@ -813,6 +852,7 @@ let panelMode           = 'big';   // 'big' | 'buffer'
 let editingBigId        = null;
 let selectedBigColor    = '#7f77dd';
 let currentWeekOffset   = 0;
+let mobileDate          = '';   // выбранный день в мобильном виде (YYYY-MM-DD)
 let editingTask         = null;
 let selectedDay         = null;
 let selectedPrio        = 'morning';
@@ -1544,12 +1584,26 @@ function renderProjFilterChips() {
   });
 }
 
+function isMobileView() { return window.matchMedia('(max-width: 680px)').matches; }
+
 function renderBoard() {
   const dates = getWeekDates(currentWeekOffset);
   document.getElementById('weekLabel').textContent = formatWeekLabel(dates);
   const board = document.getElementById('board');
   board.innerHTML = '';
   const dayNames = ['ПН','ВТ','СР','ЧТ','ПТ','СБ','ВС'];
+
+  // ── Мобильный вид: один день (по умолчанию сегодня) ──
+  if (isMobileView()) {
+    board.classList.add('mobile-single');
+    const d = new Date(mobileDate + 'T00:00:00');
+    const name = dayNames[(d.getDay() + 6) % 7];
+    board.appendChild(makeDayCol(d, name));
+    renderMobileBar(d);
+    return;
+  }
+  board.classList.remove('mobile-single');
+  document.getElementById('mobileDaybar').style.display = 'none';
 
   // Пн–Пт: обычные колонки
   dates.slice(0, 5).forEach((date, i) => {
@@ -1564,6 +1618,26 @@ function renderBoard() {
   });
   board.appendChild(weekendWrap);
 }
+
+// Панель переключения дня на телефоне
+function renderMobileBar(d) {
+  const bar = document.getElementById('mobileDaybar');
+  bar.style.display = 'flex';
+  const DN = ['Воскресенье','Понедельник','Вторник','Среда','Четверг','Пятница','Суббота'];
+  const M  = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+  const today = dateKey(new Date()) === mobileDate;
+  document.getElementById('mdLabel').innerHTML =
+    `${DN[d.getDay()]}, ${d.getDate()} ${M[d.getMonth()]}` + (today ? ' <span class="md-today-tag">сегодня</span>' : '');
+  document.getElementById('mdToday').style.display = today ? 'none' : 'inline-flex';
+}
+
+function mobileShiftDay(delta) {
+  const d = new Date(mobileDate + 'T00:00:00');
+  d.setDate(d.getDate() + delta);
+  mobileDate = dateKey(d);
+  renderBoard();
+}
+function mobileGoToday() { mobileDate = dateKey(new Date()); renderBoard(); }
 
 function makeDayCol(date, dayName) {
   const key         = dateKey(date);
@@ -2577,7 +2651,15 @@ document.getElementById('appVersion').textContent = APP_VERSION;
 document.title = 'WeekPlan ' + APP_VERSION;
 loadFromStorage();
 setPanel('big');
+mobileDate = dateKey(new Date());
 render();
+
+// Перерисовка при переходе телефон↔десктоп (поворот экрана и т.п.)
+let wasMobile = isMobileView();
+window.addEventListener('resize', () => {
+  const now = isMobileView();
+  if (now !== wasMobile) { wasMobile = now; renderBoard(); }
+});
 
 // Облако: восстанавливаем подключение и запускаем синхронизацию
 restoreFileSync();
