@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<!-- WeekPlan v4.8 | 2026-11-05 -->
+<!-- WeekPlan v4.9 | 2026-11-26 -->
 <title>WeekPlan</title>
 
 <!-- PWA -->
@@ -249,6 +249,53 @@
     padding: 5px 8px; color: var(--text); font-size: 11px; font-family: 'Inter', sans-serif; outline: none; margin-top: 2px;
   }
   .sub-add-input:focus { border-color: var(--accent); border-style: solid; }
+
+  /* ── Чек-лист подзадач внутри задачи (модалка) ── */
+  .cl-items { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+  .cl-empty { font-size: 12px; color: var(--muted); padding: 2px 0 6px; }
+  .cl-row {
+    display: flex; align-items: center; gap: 8px; padding: 7px 8px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  }
+  .cl-row.done { opacity: 0.6; }
+  .cl-check {
+    width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid var(--border2); flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 9px; color: transparent; cursor: pointer;
+  }
+  .cl-row.done .cl-check { background: var(--green); border-color: var(--green); color: white; }
+  .cl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .cl-title { font-size: 13px; color: var(--text); line-height: 1.3; word-break: break-word; }
+  .cl-row.done .cl-title { text-decoration: line-through; color: var(--muted); }
+  .cl-meta { font-size: 11px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; }
+  .cl-meta .cl-time-spent { color: var(--accent); }
+  .cl-row.done .cl-meta .cl-time-spent { color: var(--green); }
+  .cl-play {
+    width: 24px; height: 24px; border-radius: 6px; flex-shrink: 0; border: none; cursor: pointer;
+    background: var(--surface2); color: var(--muted2); font-size: 11px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .cl-play.running { background: var(--accent); color: white; }
+  .cl-del {
+    width: 22px; height: 22px; border-radius: 6px; flex-shrink: 0; border: none; cursor: pointer;
+    background: transparent; color: var(--muted); font-size: 15px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .cl-del:hover { color: var(--red); }
+  .cl-addbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .cl-add-title { flex: 1 1 100%; min-width: 0; }
+  .cl-add-date, .cl-add-time { flex: 1 1 0; min-width: 0; }
+  .cl-addbar .form-control { font-size: 12px; padding: 7px 8px; margin: 0; }
+  .cl-add-btn {
+    flex: 0 0 auto; border: none; border-radius: 8px; cursor: pointer;
+    background: var(--accent); color: white; font-size: 18px; width: 38px; height: 34px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  /* Бейдж чек-листа на карточке дня */
+  .cl-chip {
+    display: inline-flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 500;
+    padding: 1px 6px; border-radius: 5px; background: var(--surface2); color: var(--muted2);
+  }
+  .cl-chip.alldone { background: var(--green-dim); color: var(--green); }
 
   /* Точка большой задачи на карточке дня */
   .big-chip-dot { width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; display: inline-block; margin-right: 5px; vertical-align: middle; }
@@ -613,6 +660,16 @@
         <button class="prio-btn" data-prio="evening" onclick="setPrio('evening')">Вечер</button>
       </div>
     </div>
+    <div class="form-group" id="checklistGroup">
+      <label class="form-label">Подзадачи <span id="checklistCount" style="color:var(--muted);font-weight:400"></span></label>
+      <div class="cl-items" id="checklistItems"></div>
+      <div class="cl-addbar">
+        <input type="text" class="form-control cl-add-title" id="clAddTitle" placeholder="Новая подзадача…">
+        <input type="date" class="form-control cl-add-date" id="clAddDate" title="Дата">
+        <input type="text" class="form-control cl-add-time" id="clAddTime" placeholder="время" title="Время, напр. 14:00">
+        <button class="cl-add-btn" onclick="addChecklistItem()" title="Добавить подзадачу">+</button>
+      </div>
+    </div>
     <div class="modal-actions">
       <button class="btn btn-ghost"     onclick="closeModal()">Отмена</button>
       <button class="btn btn-danger"    id="deleteBtn"       style="display:none" onclick="deleteTask()">Удалить</button>
@@ -822,7 +879,7 @@
 <script>
 // ─── Константы ────────────────────────────────────────────────────────────────
 
-const APP_VERSION     = 'v4.8';
+const APP_VERSION     = 'v4.9';
 const STORAGE_KEY     = 'weekplan_data';
 const EXPORT_FILENAME = 'weekplan-tasks.json';
 
@@ -1744,10 +1801,12 @@ function createTaskCard(task, dayKey, idx) {
   const card = document.createElement('div');
   const tid  = task.id;
   const timer = activeTimers[tid];
-  const isRunning = !!(timer?.startedAt);
+  const parentRunning = !!(timer?.startedAt);     // свой таймер задачи
+  const anyRunning    = parentRunning || anySubRunning(task); // свой или таймер подзадачи
+  const isRunning = parentRunning;
   const isDone    = task.done;
 
-  card.className = `task-card prio-${task.prio||'morning'}${isDone?' done':''}${isRunning?' in-progress':''}${task.delegated?' delegated':''}`;
+  card.className = `task-card prio-${task.prio||'morning'}${isDone?' done':''}${anyRunning?' in-progress':''}${task.delegated?' delegated':''}`;
 
   const prioLabels = { morning:'Утро', day:'День', evening:'Вечер', high:'Утро', medium:'День', low:'Вечер' };
   const prioColors = { morning:'var(--red)', day:'var(--amber)', evening:'var(--green)', high:'var(--red)', medium:'var(--amber)', low:'var(--green)' };
@@ -1770,11 +1829,19 @@ function createTaskCard(task, dayKey, idx) {
 
   const totalTaskMs = taskTotalMs(task);
   let elapsedHtml = '';
-  if (isRunning) {
+  if (anyRunning) {
     elapsedHtml = `<span class="task-elapsed running" data-id="${tid}">▶ ${formatElapsed(totalTaskMs)}</span>`;
   } else if (totalTaskMs > 0) {
     const icon = isDone ? '✓' : '⏱';
     elapsedHtml = `<span class="task-elapsed finished">${icon} ${formatElapsed(totalTaskMs)}</span>`;
+  }
+
+  // Бейдж чек-листа подзадач
+  let clChip = '';
+  if (task.checklist && task.checklist.length) {
+    const cdone = task.checklist.filter(s => s.done).length;
+    const ctot  = task.checklist.length;
+    clChip = `<span class="cl-chip${cdone===ctot?' alldone':''}" title="Подзадачи выполнено">☑ ${cdone}/${ctot}</span>`;
   }
 
   // Бейдж количества переносов
@@ -1794,7 +1861,7 @@ function createTaskCard(task, dayKey, idx) {
     <div class="task-title">${bigDot}${esc(task.title)}</div>
     <div class="task-footer">
       ${task.time ? `<span class="task-time">${esc(task.time)}</span>` : ''}
-      ${prioChip}${projChip}${delegateChip}${movedChip}${elapsedHtml}
+      ${prioChip}${projChip}${delegateChip}${clChip}${movedChip}${elapsedHtml}
     </div>
     <div class="task-btns">
       <button class="task-btn task-btn-work" draggable="false" title="${isRunning?'Пауза':'В работу'}" style="color:${isRunning?'var(--accent)':'var(--muted2)'}">▶</button>
@@ -1850,44 +1917,76 @@ function migrateTaskTime(task, dayKey) {
   }
 }
 
-// Общее время задачи за все дни (+ активный таймер если идёт)
+// ─── Подзадачи (чек-лист внутри задачи) ──────────────────────────────────────
+// Модель: task.checklist = [{ id, title, date, time, done, timeByDay:{dateKey:ms} }]
+// Таймер подзадачи в activeTimers под ключом 's:'+parentId+':'+subId
+
+function subTimerKey(parentId, subId) { return 's:' + parentId + ':' + subId; }
+
+function subTotalMs(sub, parentId) {
+  let ms = 0;
+  if (sub.timeByDay) ms += Object.values(sub.timeByDay).reduce((a, b) => a + b, 0);
+  const t = activeTimers[subTimerKey(parentId, sub.id)];
+  if (t?.startedAt) ms += Date.now() - t.startedAt;
+  return ms;
+}
+function subDayMs(sub, parentId, dayKey) {
+  let ms = sub.timeByDay ? (sub.timeByDay[dayKey] || 0) : 0;
+  const t = activeTimers[subTimerKey(parentId, sub.id)];
+  if (t?.startedAt && t.dayKey === dayKey) ms += Date.now() - t.startedAt;
+  return ms;
+}
+function anySubRunning(task) {
+  if (!task.checklist) return false;
+  return task.checklist.some(s => activeTimers[subTimerKey(task.id, s.id)]?.startedAt);
+}
+
+// Общее время задачи за все дни (своё + сумма подзадач, + активные таймеры)
 function taskTotalMs(task) {
   let total = 0;
   if (task.timeByDay) total += Object.values(task.timeByDay).reduce((a, b) => a + b, 0);
   else if (task.elapsed) total += task.elapsed;  // на случай если ещё не мигрирована
   const timer = activeTimers[task.id];
   if (timer?.startedAt) total += Date.now() - timer.startedAt;
+  if (task.checklist) task.checklist.forEach(s => total += subTotalMs(s, task.id));
   return total;
 }
 
-// Время задачи именно за конкретный день (+ активный таймер если он относится к этому дню)
+// Время задачи именно за конкретный день (своё + подзадачи за этот день)
 function taskDayMs(task, dayKey) {
   let ms = 0;
   if (task.timeByDay) ms = task.timeByDay[dayKey] || 0;
   else if (task.elapsed) ms = task.elapsed;
   const timer = activeTimers[task.id];
   if (timer?.startedAt && timer.dayKey === dayKey) ms += Date.now() - timer.startedAt;
+  if (task.checklist) task.checklist.forEach(s => ms += subDayMs(s, task.id, dayKey));
   return ms;
 }
 
 function startTimerTick() {
   if (timerTick) return;
   timerTick = setInterval(() => {
-    // Таймеры на карточках — показывают ОБЩЕЕ время задачи
-    Object.keys(activeTimers).forEach(id => {
-      const t = activeTimers[id];
-      if (!t.startedAt) return;
-      const el = document.querySelector(`.task-elapsed[data-id="${id}"]`);
-      if (el) {
-        // Найдём задачу по id чтобы взять её полное время
-        let found = null;
-        for (const arr of Object.values(tasks)) {
-          const f = arr.find(x => x.id == id);
-          if (f) { found = f; break; }
-        }
-        if (found) el.textContent = '▶ ' + formatElapsed(taskTotalMs(found));
+    // Таймеры на карточках — показывают ОБЩЕЕ время задачи (своё + подзадачи)
+    document.querySelectorAll('.task-elapsed.running[data-id]').forEach(el => {
+      const id = el.dataset.id;
+      let found = null;
+      for (const arr of Object.values(tasks)) {
+        const f = arr.find(x => x.id == id);
+        if (f) { found = f; break; }
       }
+      if (found) el.textContent = '▶ ' + formatElapsed(taskTotalMs(found));
     });
+    // Время подзадач в открытой модалке
+    const modalTask = currentModalTask();
+    if (modalTask && document.getElementById('modalBackdrop').classList.contains('open')) {
+      document.querySelectorAll('.cl-time-spent[data-sub]').forEach(el => {
+        const sub = modalTask.checklist?.find(s => s.id === el.dataset.sub);
+        if (sub) {
+          const run = activeTimers[subTimerKey(modalTask.id, sub.id)]?.startedAt;
+          el.textContent = (run ? '▶ ' : '⏱ ') + formatElapsed(subTotalMs(sub, modalTask.id));
+        }
+      });
+    }
     // Шапки колонок — время ТОЛЬКО за этот день
     document.querySelectorAll('.day-total[data-key]').forEach(el => {
       const key = el.dataset.key;
@@ -1958,11 +2057,15 @@ function toggleDone(dayKey, idx, e) {
   saveToStorage(); render();
 }
 
+let modalChecklist = [];
+
 function openModal(dayKey, editIdx = null) {
   selectedDay = dayKey; editingTask = editIdx;
   renderProjectSelect();
   if (editIdx !== null && tasks[dayKey]?.[editIdx]) {
     const t = tasks[dayKey][editIdx];
+    if (!t.checklist) t.checklist = [];
+    modalChecklist = t.checklist;
     document.getElementById('taskTitle').value   = t.title;
     document.getElementById('taskTime').value    = t.time || '';
     document.getElementById('taskProject').value = t.project || '';
@@ -1988,10 +2091,134 @@ function openModal(dayKey, editIdx = null) {
     document.getElementById('moveToTodayBtn').style.display = 'none';
     document.getElementById('delegateBtn').style.display    = 'none';
     document.getElementById('resetTimerBtn').style.display  = 'none';
+    modalChecklist = [];  // временный список для новой задачи
   }
+  // Очищаем поля добавления подзадачи и рисуем чек-лист
+  document.getElementById('clAddTitle').value = '';
+  document.getElementById('clAddDate').value  = '';
+  document.getElementById('clAddTime').value  = '';
+  renderChecklist();
   setPrio(selectedPrio);
   document.getElementById('modalBackdrop').classList.add('open');
   setTimeout(() => document.getElementById('taskTitle').focus(), 80);
+}
+
+// ─── Чек-лист подзадач в модалке ─────────────────────────────────────────────
+function currentModalTask() {
+  if (editingTask === null) return null;
+  return tasks[selectedDay]?.[editingTask] || null;
+}
+
+function renderChecklist() {
+  const wrap = document.getElementById('checklistItems');
+  const parent = currentModalTask();        // null для новой задачи
+  const parentId = parent ? parent.id : null;
+  const cnt = document.getElementById('checklistCount');
+  cnt.textContent = modalChecklist.length
+    ? `(${modalChecklist.filter(s => s.done).length}/${modalChecklist.length})` : '';
+
+  if (!modalChecklist.length) {
+    wrap.innerHTML = '<div class="cl-empty">Пока нет подзадач. Добавьте ниже.</div>';
+    return;
+  }
+  const M = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+  wrap.innerHTML = '';
+  modalChecklist.forEach(sub => {
+    const row = document.createElement('div');
+    row.className = 'cl-row' + (sub.done ? ' done' : '');
+
+    // Мета: дата, время, затраченное время
+    const meta = [];
+    if (sub.date) { const d = new Date(sub.date + 'T00:00:00'); meta.push(`📅 ${d.getDate()} ${M[d.getMonth()]}`); }
+    if (sub.time) meta.push(`🕐 ${esc(sub.time)}`);
+    const running = parentId && activeTimers[subTimerKey(parentId, sub.id)]?.startedAt;
+    const spent = parentId ? subTotalMs(sub, parentId) : 0;
+    if (spent > 0 || running) meta.push(`<span class="cl-time-spent" data-sub="${sub.id}">${running ? '▶ ' : '⏱ '}${formatElapsed(spent)}</span>`);
+
+    // Кнопка таймера — только для сохранённой задачи (есть parentId)
+    const playBtn = parentId
+      ? `<button class="cl-play${running ? ' running' : ''}" data-act="play" title="${running ? 'Пауза' : 'В работу'}">${running ? '⏸' : '▶'}</button>`
+      : '';
+
+    row.innerHTML = `
+      <span class="cl-check" data-act="check">${sub.done ? '✓' : ''}</span>
+      <div class="cl-main">
+        <div class="cl-title">${esc(sub.title)}</div>
+        ${meta.length ? `<div class="cl-meta">${meta.join('')}</div>` : ''}
+      </div>
+      ${playBtn}
+      <button class="cl-del" data-act="del" title="Удалить">×</button>
+    `;
+    row.querySelector('[data-act="check"]').addEventListener('click', () => toggleChecklistDone(sub.id));
+    row.querySelector('[data-act="del"]').addEventListener('click', () => deleteChecklistItem(sub.id));
+    const pb = row.querySelector('[data-act="play"]');
+    if (pb) pb.addEventListener('click', () => toggleChecklistWork(sub.id));
+    wrap.appendChild(row);
+  });
+}
+
+function addChecklistItem() {
+  const titleEl = document.getElementById('clAddTitle');
+  const dateEl  = document.getElementById('clAddDate');
+  const timeEl  = document.getElementById('clAddTime');
+  const title = titleEl.value.trim();
+  if (!title) { titleEl.focus(); return; }
+  modalChecklist.push({
+    id: 's_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    title, date: dateEl.value || '', time: timeEl.value.trim() || '',
+    done: false, timeByDay: {}
+  });
+  titleEl.value = ''; dateEl.value = ''; timeEl.value = '';
+  titleEl.focus();
+  if (editingTask !== null) { saveToStorage(); render(); }
+  renderChecklist();
+}
+
+function toggleChecklistDone(subId) {
+  const sub = modalChecklist.find(s => s.id === subId); if (!sub) return;
+  const parent = currentModalTask();
+  sub.done = !sub.done;
+  // При завершении — останавливаем таймер подзадачи и фиксируем время
+  if (sub.done && parent) {
+    const key = subTimerKey(parent.id, subId);
+    const t = activeTimers[key];
+    if (t?.startedAt) {
+      const dk = t.dayKey || selectedDay;
+      sub.timeByDay = sub.timeByDay || {};
+      sub.timeByDay[dk] = (sub.timeByDay[dk] || 0) + (Date.now() - t.startedAt);
+      delete activeTimers[key];
+      stopTimerTickIfIdle();
+    }
+  }
+  if (editingTask !== null) { saveToStorage(); render(); }
+  renderChecklist();
+}
+
+function toggleChecklistWork(subId) {
+  const parent = currentModalTask(); if (!parent) return;   // таймер только у сохранённой задачи
+  const sub = modalChecklist.find(s => s.id === subId); if (!sub || sub.done) return;
+  sub.timeByDay = sub.timeByDay || {};
+  const key = subTimerKey(parent.id, subId);
+  const t = activeTimers[key];
+  if (t?.startedAt) {
+    const dk = t.dayKey || selectedDay;
+    sub.timeByDay[dk] = (sub.timeByDay[dk] || 0) + (Date.now() - t.startedAt);
+    delete activeTimers[key];
+    stopTimerTickIfIdle();
+  } else {
+    activeTimers[key] = { startedAt: Date.now(), dayKey: selectedDay };
+    startTimerTick();
+  }
+  saveToStorage(); render(); renderChecklist();
+}
+
+function deleteChecklistItem(subId) {
+  const parent = currentModalTask();
+  if (parent) { const key = subTimerKey(parent.id, subId); if (activeTimers[key]) { delete activeTimers[key]; stopTimerTickIfIdle(); } }
+  const i = modalChecklist.findIndex(s => s.id === subId);
+  if (i >= 0) modalChecklist.splice(i, 1);
+  if (editingTask !== null) { saveToStorage(); render(); }
+  renderChecklist();
 }
 
 function moveToToday() {
@@ -2053,7 +2280,7 @@ function saveTask() {
     existing.prio = selectedPrio;
     existing.project = project;
   } else {
-    tasks[selectedDay].push({ title, time, prio: selectedPrio, project, done: false, id: Date.now(), timeByDay: {} });
+    tasks[selectedDay].push({ title, time, prio: selectedPrio, project, done: false, id: Date.now(), timeByDay: {}, checklist: modalChecklist });
   }
   saveToStorage(); closeModal(); render();
 }
@@ -2078,6 +2305,12 @@ function resetTaskTimer() {
   delete activeTimers[task.id];
   task.timeByDay = {};
   delete task.elapsed;
+  // Сбрасываем и время подзадач (оно входит в общее время задачи)
+  if (task.checklist) task.checklist.forEach(s => {
+    const key = subTimerKey(task.id, s.id);
+    if (activeTimers[key]) delete activeTimers[key];
+    s.timeByDay = {};
+  });
   stopTimerTickIfIdle();
 
   saveToStorage(); closeModal(); render();

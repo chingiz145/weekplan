@@ -1,5 +1,5 @@
 // WeekPlan Service Worker — офлайн-режим и установка как приложение
-const CACHE = 'weekplan-v4-8';
+const CACHE = 'weekplan-v4-9';
 
 // Файлы оболочки приложения (кэшируются для работы офлайн)
 const SHELL = [
